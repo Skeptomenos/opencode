@@ -545,6 +545,15 @@ export type PermissionRule = { action: string; resource: string; effect: Permiss
 
 export type PluginInfo = { id?: PluginID; source: PluginSource; features: PluginFeatures; state: PluginState }
 
+export type SessionSearchSessionSummary = {
+  sessionID: SessionID
+  title: string
+  directory: string
+  created: string
+  updated: string
+  parentID?: SessionID
+}
+
 export type AutomationTarget =
   | { session: SessionID; subagent?: never; model?: never }
   | { subagent: AgentID; session?: never; model?: string }
@@ -552,6 +561,8 @@ export type AutomationTarget =
 export type SessionForkBoundary =
   | { type: "before"; messageID: SessionMessageID }
   | { type: "through"; messageID: SessionMessageID }
+
+export type SessionSearchMatch = { messageID?: SessionMessageID; type: string; time: string; snippet: string }
 
 export type SessionMessageAgentSelected = {
   id: SessionMessageID
@@ -1412,6 +1423,16 @@ export type ModelVariant = {
 export type PermissionRuleset = Array<PermissionRule>
 
 export type AutomationActionPrompt = { type: "prompt"; prompt: string; to: AutomationTarget }
+
+export type SessionSearchSearchResult = {
+  sessionID: SessionID
+  title: string
+  directory: string
+  created: string
+  updated: string
+  parentID?: SessionID
+  matches: Array<SessionSearchMatch>
+}
 
 export type UsageLimitsBudget = {
   id: string
@@ -3112,6 +3133,12 @@ export type ConfigEntry =
 
 export type AutomationAction = AutomationActionPrompt | AutomationActionCode | AutomationActionShell
 
+export type SessionSearchSearchOutput = {
+  next?: number | null
+  results?: Array<SessionSearchSearchResult>
+  sessions?: Array<SessionSearchSessionSummary>
+}
+
 export type UsageLimitsInfo = {
   workspace: { id: string; name?: string; usageURL: string }
   go?: UsageLimitsGo
@@ -3260,6 +3287,8 @@ export type AutomationInfo = {
   state?: JsonValue
   time: { created: number; updated: number }
 }
+
+export type SessionSearchResponse = { data: SessionSearchSearchOutput }
 
 export type SessionInboxInfo = SessionInboxUser | SessionInboxSynthetic | SessionInboxCompaction | SessionInboxMove
 
@@ -3966,6 +3995,19 @@ export type SessionListInput = {
 }
 
 export type SessionListOutput = SessionsResponse
+
+export type SessionSearchInput = {
+  readonly query?: string | undefined
+  readonly projectID?: string | undefined
+  readonly sessionID?: string | undefined
+  readonly directory?: string | undefined
+  readonly subagents?: boolean | undefined
+  readonly archived?: boolean | undefined
+  readonly limit?: number | undefined
+  readonly offset?: number | undefined
+}
+
+export type SessionSearchOutput = SessionSearchResponse["data"]
 
 export type SessionCreateInput = {
   readonly id?: string | null | undefined

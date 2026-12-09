@@ -1,11 +1,12 @@
 export * as SessionSearch from "./search.js"
 
-import { and, asc, desc, eq, gt, inArray, isNull, lt, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { optional } from "@opencode/schema/schema"
 import { Project } from "@opencode/schema/project"
 import { Session } from "@opencode/schema/session"
+import { Match, SearchOutput, SearchResult, SessionSummary } from "@opencode/schema/session-search"
 import type { Tool } from "@opencode/schema/tool"
 import { Database } from "../database/database.js"
 import { SessionHistory } from "./history.js"
@@ -60,36 +61,7 @@ export class MessageNotFoundError extends Schema.TaggedError<MessageNotFoundErro
 
 export type Error = IndexUnavailableError | SessionNotFoundError | MessageNotFoundError
 
-export const SessionSummary = Schema.Struct({
-  sessionID: Session.ID,
-  title: Schema.String,
-  directory: Schema.String,
-  created: Schema.String,
-  updated: Schema.String,
-  parentID: Session.ID.pipe(optional),
-})
-export type SessionSummary = typeof SessionSummary.Type
-
-export const Match = Schema.Struct({
-  messageID: SessionMessage.ID.pipe(optional),
-  type: Schema.String,
-  time: Schema.String,
-  snippet: Schema.String,
-})
-export type Match = typeof Match.Type
-
-export const SearchResult = Schema.Struct({
-  ...SessionSummary.fields,
-  matches: Schema.Array(Match),
-})
-export type SearchResult = typeof SearchResult.Type
-
-export const SearchOutput = Schema.Struct({
-  next: Schema.NullOr(Schema.Number).pipe(optional),
-  results: Schema.Array(SearchResult).pipe(optional),
-  sessions: Schema.Array(SessionSummary).pipe(optional),
-})
-export type SearchOutput = typeof SearchOutput.Type
+export { Match, SearchOutput, SearchResult, SessionSummary }
 
 export const CallDetail = Schema.Struct({
   name: Schema.String,
@@ -125,6 +97,7 @@ export interface SearchInput {
   readonly sessionID?: Session.ID
   readonly directory?: string
   readonly subagents?: boolean
+  readonly archived?: boolean
   readonly limit?: number
   readonly offset?: number
 }
@@ -180,6 +153,7 @@ const listSessions = Effect.fnUntraced(function* (
     projectID: input.sessionID ? undefined : input.projectID,
     directory: input.directory,
     subagents: input.sessionID ? true : (input.subagents ?? false),
+    archived: input.archived,
   })
   const rows = yield* db
     .select()
@@ -211,6 +185,7 @@ const searchSessions = Effect.fnUntraced(function* (
     projectID: input.sessionID ? undefined : input.projectID,
     directory: input.directory,
     subagents: input.sessionID ? true : (input.subagents ?? true),
+    archived: input.archived,
   })
   const runMatch = (expression: string) =>
     db.all<{ source_id: string; session_id: string; score: number }>(sql`
@@ -577,6 +552,7 @@ function sessionConditions(input: {
   readonly projectID?: Project.ID
   readonly directory?: string
   readonly subagents: boolean
+  readonly archived?: boolean
 }) {
   const conditions: SQL[] = []
   if (input.sessionID) conditions.push(eq(SessionTable.id, input.sessionID))
@@ -587,6 +563,8 @@ function sessionConditions(input: {
     conditions.push(sql`(${SessionTable.directory} = ${dir} OR ${SessionTable.directory} LIKE ${prefix} ESCAPE '\\')`)
   }
   if (!input.subagents) conditions.push(isNull(SessionTable.parent_id))
+  if (input.archived !== undefined)
+    conditions.push(input.archived ? isNotNull(SessionTable.time_archived) : isNull(SessionTable.time_archived))
   return conditions
 }
 

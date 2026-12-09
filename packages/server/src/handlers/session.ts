@@ -2,6 +2,7 @@ import { FileSystem } from "@opencode/core/filesystem"
 import { Instance } from "@opencode/core/instance/service"
 import { Session } from "@opencode/core/session"
 import { SessionContextUsage } from "@opencode/core/session/context-usage"
+import { SessionSearch } from "@opencode/core/session/search"
 import { SessionStats } from "@opencode/core/session/stats"
 import { SessionTitle } from "@opencode/core/session/title"
 import { SessionTransfer } from "@opencode/core/session/transfer"
@@ -39,6 +40,7 @@ function missingForm(id: Form.ID) {
 export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handlers) =>
   Effect.gen(function* () {
     const session = yield* Session.Service
+    const search = yield* SessionSearch.Service
     const transfer = yield* SessionTransfer.Service
     const instructions = yield* InstructionEntry.Service
     const instances = yield* Instance.Service
@@ -100,6 +102,21 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 (error) => new InvalidCursorError({ message: error.message }),
               ),
             )
+        }),
+      )
+      .handle(
+        "session.search",
+        Effect.fnUntraced(function* (ctx) {
+          return {
+            data: yield* search
+              .search(ctx.query)
+              .pipe(
+                Effect.catchTag(
+                  "SessionSearch.IndexUnavailableError",
+                  (error) => new ServiceUnavailableError({ message: error.message }),
+                ),
+              ),
+          }
         }),
       )
       .handle(

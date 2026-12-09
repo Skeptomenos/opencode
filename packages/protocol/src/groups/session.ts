@@ -3,6 +3,7 @@ import { SessionInbox } from "@opencode/schema/session-inbox"
 import { PromptInput } from "@opencode/schema/prompt-input"
 import { Session } from "@opencode/schema/session"
 import { SessionContextUsage } from "@opencode/schema/session-context-usage"
+import { SessionSearch } from "@opencode/schema/session-search"
 import { SessionStats } from "@opencode/schema/session-stats"
 import { TokenUsage } from "@opencode/schema/token-usage"
 import { Money } from "@opencode/schema/money"
@@ -137,6 +138,35 @@ export const SessionsQuery = Schema.Struct({
   }),
 }).annotate({ identifier: "SessionsQuery" })
 
+export const SessionSearchQuery = Schema.Struct({
+  query: Schema.String.pipe(Schema.optional).annotateKey({
+    description:
+      'Full-text search query over session titles, messages, and compaction summaries. Supports "exact phrase", prefix*, AND, OR, NOT. Omit to list sessions.',
+  }),
+  projectID: Project.ID.pipe(Schema.optional).annotateKey({
+    description: "Only sessions in this project. Ignored when sessionID is set.",
+  }),
+  sessionID: Session.ID.pipe(Schema.optional).annotateKey({
+    description: "Search only inside this session, in any project.",
+  }),
+  directory: Schema.String.pipe(Schema.optional).annotateKey({
+    description: "Only sessions in this directory or below it.",
+  }),
+  subagents: BooleanFromString.pipe(Schema.optional).annotateKey({
+    description: "When listing, include subagent sessions (default false). Searches include them by default.",
+  }),
+  archived: Session.ListFilter.fields.archived.annotateKey({
+    description:
+      "Filter by archive state. Use true to return only archived sessions or false to exclude them. Omit to include both.",
+  }),
+  limit: Schema.NumberFromString.pipe(Schema.decodeTo(PositiveInt), Schema.optional).annotateKey({
+    description: "Maximum sessions to return. Defaults to 5 when searching (max 20) or 20 when listing (max 100).",
+  }),
+  offset: Schema.NumberFromString.pipe(Schema.decodeTo(NonNegativeInt), Schema.optional).annotateKey({
+    description: "When listing without a query, skip this many sessions.",
+  }),
+}).annotate({ identifier: "SessionSearchQuery" })
+
 export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI extends HttpApiMiddleware.AnyId, FormS>(
   sessionLocationMiddleware: Context.Key<I, S>,
   formLocationMiddleware: Context.Key<FormI, FormS>,
@@ -159,6 +189,22 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           summary: "List sessions",
           description:
             "Retrieve sessions in the requested order. Items keep that order across pages; use cursor.next or cursor.previous to move through the ordered list.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.get("session.search", "/api/session/search", {
+        query: SessionSearchQuery,
+        success: Schema.Struct({ data: SessionSearch.SearchOutput }).annotate({
+          identifier: "SessionSearchResponse",
+        }),
+        error: ServiceUnavailableError,
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "session.search",
+          summary: "Search sessions",
+          description:
+            "Full-text search across session titles, messages, and compaction summaries using the SQLite FTS5 index, returning ranked sessions with matched snippets and message IDs. Omit query to list sessions.",
         }),
       ),
     )

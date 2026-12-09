@@ -80,6 +80,7 @@ const setup = Effect.gen(function* () {
     parentID?: string
     created?: number
     updated?: number
+    archived?: number | null
   }) =>
     db
       .insert(SessionTable)
@@ -93,6 +94,7 @@ const setup = Effect.gen(function* () {
         version: "test",
         time_created: input.created ?? NOW,
         time_updated: input.updated ?? input.created ?? NOW,
+        time_archived: input.archived ?? null,
       })
       .run()
       .pipe(Effect.orDie)
@@ -445,6 +447,35 @@ describe("SessionSearch", () => {
 
       const page = yield* search.read({ sessionID: ses("a"), direction: "after", limit: 5 })
       expect(page.messages.map((m) => m.messageID)).toEqual([msg("01"), msg("03")])
+    }),
+  )
+
+  it.effect("filters by archive state in both search and list modes", () =>
+    Effect.gen(function* () {
+      const { search, addSession, addMessages, buildIndex } = yield* setup
+      yield* addSession({ id: "live", title: "Active nebula session", updated: NOW })
+      yield* addSession({ id: "old", title: "Archived nebula session", updated: NOW - DAY, archived: NOW - DAY })
+      yield* addMessages("live", [user("l1", "shared quartz keyword in active session")])
+      yield* addMessages("old", [user("o1", "shared quartz keyword in archived session")])
+      yield* buildIndex
+
+      const allSearch = yield* search.search({ query: "quartz" })
+      expect(allSearch.results?.map((r) => r.sessionID).toSorted()).toEqual([ses("live"), ses("old")])
+
+      const activeSearch = yield* search.search({ query: "quartz", archived: false })
+      expect(activeSearch.results?.map((r) => r.sessionID)).toEqual([ses("live")])
+
+      const archivedSearch = yield* search.search({ query: "quartz", archived: true })
+      expect(archivedSearch.results?.map((r) => r.sessionID)).toEqual([ses("old")])
+
+      const allList = yield* search.search({})
+      expect(allList.sessions?.map((s) => s.sessionID)).toEqual([ses("live"), ses("old")])
+
+      const activeList = yield* search.search({ archived: false })
+      expect(activeList.sessions?.map((s) => s.sessionID)).toEqual([ses("live")])
+
+      const archivedList = yield* search.search({ archived: true })
+      expect(archivedList.sessions?.map((s) => s.sessionID)).toEqual([ses("old")])
     }),
   )
 })

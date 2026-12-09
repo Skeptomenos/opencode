@@ -7,9 +7,9 @@ import type { Session } from "@opencode/schema/session"
 import type { AbsolutePath } from "@opencode/schema/schema"
 import type { Project } from "@opencode/schema/project"
 import type { RelativePath } from "@opencode/schema/schema"
+import type { SessionMessage } from "@opencode/schema/session-message"
 import type { Model } from "@opencode/schema/model"
 import type { Permission } from "@opencode/schema/permission"
-import type { SessionMessage } from "@opencode/schema/session-message"
 import type { SessionInbox } from "@opencode/schema/session-inbox"
 import type { PromptInput } from "@opencode/schema/prompt-input"
 import type { AgentAttachment } from "@opencode/schema/prompt"
@@ -153,6 +153,47 @@ export type SessionListOutput = {
   }
 }
 export type SessionListOperation<E = never> = (input?: SessionListInput) => Effect.Effect<SessionListOutput, E>
+
+export type SessionSearchInput = {
+  readonly query?: string | undefined
+  readonly projectID?: Project.ID | undefined
+  readonly sessionID?: Session.ID | undefined
+  readonly directory?: string | undefined
+  readonly subagents?: boolean | undefined
+  readonly archived?: boolean | undefined
+  readonly limit?: number | undefined
+  readonly offset?: number | undefined
+}
+export type SessionSearchOutput = {
+  readonly next?: number | null | undefined
+  readonly results?:
+    | ReadonlyArray<{
+        readonly sessionID: Session.ID
+        readonly title: string
+        readonly directory: string
+        readonly created: string
+        readonly updated: string
+        readonly parentID?: Session.ID | undefined
+        readonly matches: ReadonlyArray<{
+          readonly messageID?: SessionMessage.ID | undefined
+          readonly type: string
+          readonly time: string
+          readonly snippet: string
+        }>
+      }>
+    | undefined
+  readonly sessions?:
+    | ReadonlyArray<{
+        readonly sessionID: Session.ID
+        readonly title: string
+        readonly directory: string
+        readonly created: string
+        readonly updated: string
+        readonly parentID?: Session.ID | undefined
+      }>
+    | undefined
+}
+export type SessionSearchOperation<E = never> = (input?: SessionSearchInput) => Effect.Effect<SessionSearchOutput, E>
 
 export type SessionCreateInput = {
   readonly id?: Session.ID | undefined
@@ -415,6 +456,7 @@ export type SessionViewOperation<E = never> = (input: SessionViewInput) => Effec
 
 export interface SessionApi<E = never> {
   readonly list: SessionListOperation<E>
+  readonly search: SessionSearchOperation<E>
   readonly create: SessionCreateOperation<E>
   readonly active: SessionActiveOperation<E>
   readonly get: SessionGetOperation<E>
