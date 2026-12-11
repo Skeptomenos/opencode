@@ -6,6 +6,7 @@ import { Bus } from "@opencode/core/bus"
 import { EnvironmentHost } from "@opencode/core/environment/host"
 import { Environment } from "@opencode/core/environment/index"
 import { Location } from "@opencode/core/location"
+import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { Pty } from "@opencode/core/pty"
 import { AbsolutePath } from "@opencode/core/schema"
 import { ShellSelect } from "@opencode/core/shell/select"
@@ -20,7 +21,7 @@ const locationLayer = Layer.succeed(
   Location.Service.of(location({ directory: AbsolutePath.make("/tmp") })),
 )
 const it = testEffect(
-  AppNodeBuilder.build(LayerNode.group([Pty.node, Bus.node]), [Location.node.replace(locationLayer)]),
+  AppNodeBuilder.build(LayerNode.group([Pty.node, Bus.node, PluginHooks.node]), [Location.node.replace(locationLayer)]),
 )
 const ptyTest = process.platform === "win32" ? it.live.skip : it.live
 
@@ -276,5 +277,32 @@ describe("Pty.create environment confinement", () => {
           new Pty.UnavailableError({ message: "PTY sessions are not available in this runtime" }),
         )
       }),
+  )
+
+  ptyTest("runs shell.pty.create.before hooks and strips keys set to undefined from the spawned environment", () =>
+    Effect.gen(function* () {
+      const hooks = yield* PluginHooks.Service
+      const previous = process.env.OPENCODE_PTY_HOOK_SCRUB_TEST
+      process.env.OPENCODE_PTY_HOOK_SCRUB_TEST = "leaked-from-engine"
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (previous === undefined) delete process.env.OPENCODE_PTY_HOOK_SCRUB_TEST
+          else process.env.OPENCODE_PTY_HOOK_SCRUB_TEST = previous
+        }),
+      )
+      yield* hooks.register("shell", "pty.create.before", (event) =>
+        Effect.sync(() => {
+          event.env.OPENCODE_PTY_HOOK_SCRUB_TEST = undefined
+          event.env.OPENCODE_PTY_HOOK_ADDED_TEST = "from-hook"
+        }),
+      )
+      const info = yield* createPty("/bin/sh", [
+        "-c",
+        'printf "SCRUB=%s|ADDED=%s\\n" "${OPENCODE_PTY_HOOK_SCRUB_TEST:-UNSET}" "${OPENCODE_PTY_HOOK_ADDED_TEST:-UNSET}"',
+      ])
+      const { output, ended } = yield* attachCollecting(info.id)
+      yield* waitForOutput(output, "SCRUB=UNSET|ADDED=from-hook")
+      yield* Deferred.await(ended)
+    }),
   )
 })

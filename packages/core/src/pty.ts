@@ -3,11 +3,13 @@ export * as Pty from "./pty.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import type { Disp, Proc } from "#pty"
 import { Context, Effect, Layer, Schema, Types } from "effect"
+import type { PtyCreateBefore } from "@opencode/plugin/effect/shell"
 import { Pty } from "@opencode/schema/pty"
 import { Bus } from "./bus.js"
 import { EnvironmentHost } from "./environment/host.js"
 import { Environment } from "./environment/index.js"
 import { Location } from "./location.js"
+import { PluginHooks } from "./plugin/hooks.js"
 import { ShellSelect } from "./shell/select.js"
 import { lazy } from "./util/lazy.js"
 
@@ -104,6 +106,7 @@ const layer = Layer.effect(
     const environment = yield* Environment.Service
     const host = yield* EnvironmentHost.Service
     const location = yield* Location.Service
+    const hooks = yield* PluginHooks.Service
     const shell = yield* ShellSelect.Service
     const context = yield* Effect.context()
     const runFork = Effect.runForkWith(context)
@@ -179,28 +182,42 @@ const layer = Layer.effect(
         return yield* new UnavailableError({ message: "PTY sessions are not available for this location" })
       const id = ID.ascending()
       const command = input.command || (yield* shell.resolve({ priority: "config" }))
-      const args = ShellSelect.login(command) ? [...(input.args ?? []), "-l"] : [...(input.args ?? [])]
-      const cwd = input.cwd || location.directory
-      const env = {
-        ...process.env,
-        ...input.env,
-        TERM: "xterm-256color",
-        OPENCODE_TERMINAL: "1",
-      } as Record<string, string>
-      if (process.platform === "win32") {
-        env.LC_ALL = "C.UTF-8"
-        env.LC_CTYPE = "C.UTF-8"
-        env.LANG = "C.UTF-8"
+      const invocation: PtyCreateBefore = {
+        command,
+        args: ShellSelect.login(command) ? [...(input.args ?? []), "-l"] : [...(input.args ?? [])],
+        cwd: input.cwd || location.directory,
+        env: {
+          ...process.env,
+          ...input.env,
+          TERM: "xterm-256color",
+          OPENCODE_TERMINAL: "1",
+        },
       }
-      yield* Effect.logInfo("creating session", { id, cmd: command, args, cwd })
+      if (process.platform === "win32") {
+        invocation.env.LC_ALL = "C.UTF-8"
+        invocation.env.LC_CTYPE = "C.UTF-8"
+        invocation.env.LANG = "C.UTF-8"
+      }
+      yield* hooks.trigger("shell", "pty.create.before", invocation)
+      const env = Object.fromEntries(
+        Object.entries(invocation.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+      )
+      yield* Effect.logInfo("creating session", {
+        id,
+        cmd: invocation.command,
+        args: invocation.args,
+        cwd: invocation.cwd,
+      })
       const { spawn } = yield* Effect.promise(() => pty())
-      const proc = yield* Effect.sync(() => spawn(command, args, { name: "xterm-256color", cwd, env }))
+      const proc = yield* Effect.sync(() =>
+        spawn(invocation.command, invocation.args, { name: "xterm-256color", cwd: invocation.cwd, env }),
+      )
       const info: Info = {
         id,
         title: input.title || `Terminal ${id.slice(-4)}`,
-        command,
-        args,
-        cwd,
+        command: invocation.command,
+        args: invocation.args,
+        cwd: invocation.cwd,
         status: "running",
         pid: proc.pid,
       }
@@ -320,5 +337,5 @@ const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Bus.node, Environment.node, EnvironmentHost.node, Location.node, ShellSelect.node],
+  deps: [Bus.node, Environment.node, EnvironmentHost.node, Location.node, PluginHooks.node, ShellSelect.node],
 })

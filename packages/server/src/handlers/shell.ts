@@ -1,4 +1,5 @@
 import { FileAccess } from "@opencode/core/file-access"
+import { Plugin } from "@opencode/core/plugin"
 import { Shell } from "@opencode/core/shell"
 import { Location } from "@opencode/core/location"
 import { Effect } from "effect"
@@ -20,6 +21,8 @@ export const ShellHandler = HttpApiBuilder.group(Api, "server.shell", (handlers)
       .handle(
         "shell.create",
         Effect.fnUntraced(function* (ctx) {
+          // Plugins register `shell.create.before` hooks asynchronously on a fresh or reloaded Location.
+          yield* Plugin.awaitActivation
           const shell = yield* Shell.Service
           const location = yield* Location.Service
           const access = yield* FileAccess.Service

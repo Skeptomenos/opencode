@@ -3,6 +3,7 @@ import { PtyProtocol } from "@opencode/core/pty/protocol"
 import { PtyTicket } from "@opencode/core/pty/ticket"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
+import { Plugin } from "@opencode/core/plugin"
 import { Effect, Queue } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
@@ -40,6 +41,8 @@ export const PtyHandler = HttpApiBuilder.group(Api, "server.pty", (handlers) =>
       .handle(
         "pty.create",
         Effect.fnUntraced(function* (ctx) {
+          // Plugins may register `shell.pty.create.before` hooks to adjust or scrub the PTY environment.
+          yield* Plugin.awaitActivation
           const pty = yield* Pty.Service
           const location = yield* Location.Service
           return yield* response(

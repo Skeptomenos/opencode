@@ -8,8 +8,16 @@ export interface ShellCreateBefore {
   env: Record<string, string | undefined>
 }
 
+export interface PtyCreateBefore {
+  command: string
+  args: Array<string>
+  cwd: string
+  env: Record<string, string | undefined>
+}
+
 export interface ShellHooks {
   readonly "create.before": ShellCreateBefore
+  readonly "pty.create.before": PtyCreateBefore
 }
 
 export interface ShellDomain {
