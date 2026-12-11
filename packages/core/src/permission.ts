@@ -255,11 +255,13 @@ const layer = Layer.effect(
       const saveDenied = ManagedPolicy.saveDenied(statements, input, options)
       const effective = saveDenied ? base : PermissionPolicy.fallback(base, yield* savedPolicy())
       const effect = PermissionPolicy.evaluateAll(effective, input.action, input.resources, options)
+      const offered = saveDenied ? undefined : input.save
       const event = yield* hooks.trigger("permission", "evaluate", {
         sessionID: input.sessionID,
         agent: input.agent,
         action: input.action,
         resources: input.resources,
+        save: offered?.length ? [...offered] : undefined,
         metadata: input.metadata,
         source: row(input.source),
         effect,
@@ -274,7 +276,7 @@ const layer = Layer.effect(
           policy: effective,
         }
       }
-      const save = saveDenied ? undefined : input.save
+      const save = narrowSave(offered, event.save)
       if (event.effect !== "ask" || unattended === undefined)
         return { effect: event.effect, message: event.message, policy: effective, save }
       // When an evaluate hook downgraded `allow` to `ask`, unattended rules must explicitly allow the request
@@ -476,6 +478,18 @@ const layer = Layer.effect(
     return Service.of({ ask, assert, assertNotDenied, allows, reply, get, forSession, list, nested, close })
   }),
 )
+
+// Hooks may clear or keep a subset of the offered save patterns, never add patterns the caller or managed policy
+// did not offer.
+function narrowSave(
+  offered: ReadonlyArray<string> | undefined,
+  requested: ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> | undefined {
+  if (!offered?.length || !Array.isArray(requested) || requested.length === 0) return undefined
+  const allowed = new Set(offered)
+  const next = Array.from(new Set(requested.filter((item) => typeof item === "string" && allowed.has(item))))
+  return next.length > 0 ? next : undefined
+}
 
 // Tools copy optional inputs straight into metadata, nested objects included; undefined values are not JSON
 // and would fail the HttpApi response encoder when clients list pending requests.

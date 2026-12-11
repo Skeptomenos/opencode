@@ -1528,4 +1528,93 @@ describe("shell scanner permission impact", () => {
       yield* service.reply({ requestID: asked.id, reply: "once" })
     }),
   )
+
+  it.live("permission.evaluate hooks can clear or narrow save, never widen it or override managed saveDenied", () =>
+    Effect.gen(function* () {
+      yield* setup([{ action: "*", resource: "*", effect: "ask" }])
+      const hooks = yield* PluginHooks.Service
+      const service = yield* Permission.Service
+      const saved = yield* PermissionSaved.Service
+      const seen: Array<ReadonlyArray<string> | undefined> = []
+
+      yield* hooks.register("permission", "evaluate", (event) =>
+        Effect.sync(() => {
+          seen.push(event.save ? [...event.save] : undefined)
+          if (event.metadata?.mode === "clear") event.save = undefined
+          if (event.metadata?.mode === "empty") event.save = []
+          if (event.metadata?.mode === "narrow") event.save = ["a/*", "*"]
+          if (event.metadata?.mode === "widen") event.save = ["*"]
+        }),
+      )
+
+      // Clearing save removes it from the pending request and stops "always" from persisting a rule.
+      const cleared = yield* service.ask(
+        assertion({
+          id: Permission.ID.create("per_clear"),
+          action: "charts_refresh",
+          resources: ["*"],
+          save: ["*"],
+          metadata: { mode: "clear" },
+        }),
+      )
+      expect(cleared.effect).toBe("ask")
+      expect((yield* service.get(cleared.id))?.save).toBeUndefined()
+      yield* service.reply({ requestID: cleared.id, reply: "always" })
+      expect(yield* saved.list({ projectID: Project.ID.global })).toEqual([])
+
+      // Setting save to an empty array also strips save.
+      const emptied = yield* service.ask(
+        assertion({
+          id: Permission.ID.create("per_empty"),
+          action: "charts_refresh",
+          resources: ["*"],
+          save: ["*"],
+          metadata: { mode: "empty" },
+        }),
+      )
+      expect((yield* service.get(emptied.id))?.save).toBeUndefined()
+      yield* service.reply({ requestID: emptied.id, reply: "once" })
+
+      // Keeping a subset keeps only offered patterns and drops unoffered ones like "*".
+      const narrowed = yield* service.ask(
+        assertion({
+          id: Permission.ID.create("per_narrow"),
+          action: "read",
+          resources: ["a/1", "b/1"],
+          save: ["a/*", "b/*"],
+          metadata: { mode: "narrow" },
+        }),
+      )
+      expect((yield* service.get(narrowed.id))?.save).toEqual(["a/*"])
+      yield* service.reply({ requestID: narrowed.id, reply: "once" })
+
+      // A hook cannot add save patterns when the caller offered none.
+      const noneOffered = yield* service.ask(
+        assertion({
+          id: Permission.ID.create("per_none"),
+          action: "read",
+          resources: ["a/1"],
+          metadata: { mode: "widen" },
+        }),
+      )
+      expect((yield* service.get(noneOffered.id))?.save).toBeUndefined()
+      yield* service.reply({ requestID: noneOffered.id, reply: "once" })
+
+      // Managed experimental.permission.save deny still wins unconditionally over a hook that tries to set save.
+      yield* setPolicies({ action: "experimental.permission.save", resource: "*", effect: "deny" })
+      const policyDenied = yield* service.ask(
+        assertion({
+          id: Permission.ID.create("per_policy"),
+          action: "shell",
+          resources: ["ls -la"],
+          save: ["ls *"],
+          metadata: { mode: "widen" },
+        }),
+      )
+      expect((yield* service.get(policyDenied.id))?.save).toBeUndefined()
+      yield* service.reply({ requestID: policyDenied.id, reply: "once" })
+
+      expect(seen).toEqual([["*"], ["*"], ["a/*", "b/*"], undefined, undefined])
+    }),
+  )
 })

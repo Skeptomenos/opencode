@@ -150,11 +150,12 @@ describe("MCP Apps", () => {
       ).toEqual({ isError: false, content: blocks })
       expect(asked.at(-1)).toMatchObject({
         action: "charts_result",
+        metadata: { server: "charts", tool: "result", app: true },
       })
       yield* appCall("refresh")
       expect(asked.at(-1)).toMatchObject({
         action: "charts_refresh",
-        metadata: { input: { range: "week" }, app: true },
+        metadata: { server: "charts", tool: "refresh", input: { range: "week" }, app: true },
         sessionID: SESSION,
       })
 

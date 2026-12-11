@@ -12,6 +12,8 @@ export interface PermissionEvaluation {
   readonly agent?: Agent.ID
   readonly action: string
   readonly resources: ReadonlyArray<string>
+  /** Patterns offered for saving an "always" approval. Hooks may narrow or clear this list, never widen it. */
+  save?: ReadonlyArray<string>
   readonly metadata?: Record<string, unknown>
   readonly source?: Permission.Source
   effect: Permission.Effect
