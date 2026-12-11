@@ -547,6 +547,22 @@ const exchange = (input: {
           : error,
   }).pipe(Effect.flatMap((fields) => Effect.map(Clock.currentTimeMillis, (now) => toCredential({ ...fields, now }))))
 
+/** Renews an MCP OAuth credential with its refresh token, reusing the same discovery and exchange path as `connectProvider`. */
+export const refresh = Effect.fn("McpOAuth.refresh")(function* (input: {
+  readonly server: string
+  readonly target: McpTarget.Remote
+  readonly credential: Credential.OAuth
+}) {
+  if (!input.credential.refresh) return yield* new RefreshRejected({ message: "no refresh token" })
+  const fetchFn = yield* loggedFetch({ server: input.server })
+  return yield* exchange({
+    target: input.target,
+    fetchFn,
+    current: input.credential,
+    resourceMetadataUrl: undefined,
+  })
+})
+
 export const authorize = (input: {
   readonly name: string
   readonly target: McpTarget.Remote

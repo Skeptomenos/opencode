@@ -628,6 +628,13 @@ export const layer = (options?: Options) =>
                           Effect.provideService(FetchHttpClient.Fetch, fetch),
                         )
                       }),
+                    refresh: (credential) =>
+                      Effect.gen(function* () {
+                        const { McpOAuth } = yield* Effect.promise(() => import("./oauth.js"))
+                        return yield* McpOAuth.refresh({ server: name, target, credential }).pipe(
+                          Effect.provideService(FetchHttpClient.Fetch, fetch),
+                        )
+                      }),
                   },
             )
           })

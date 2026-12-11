@@ -15,6 +15,7 @@ import { TestClock } from "effect/testing"
 import { isRecord } from "@opencode/util/record"
 import { hostEnvironmentLayer } from "../fixture/environment"
 import { tmpdir } from "../fixture/tmpdir"
+import { world } from "./harness"
 
 // OAuth against one configurable server playing the MCP endpoint, its protected resource metadata and its
 // authorization server, each row one behavior the spec or a real server requires.
@@ -995,5 +996,120 @@ describe("loggedFetch", () => {
     expect(pending).toBeInstanceOf(Promise)
     await expect(pending).rejects.toBe(failure)
     expect(warnings.some((message) => Array.isArray(message) && message.includes("mcp http request failed"))).toBe(true)
+  })
+})
+
+describe("Integration.connection.resolve for remote MCP OAuth", () => {
+  test("refreshes expiring MCP OAuth credentials through Integration.connection.resolve and persists them", async () => {
+    const server = authServer({ prm: "well-known", guarded: true })
+    try {
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const w = yield* world
+            const place = yield* w.open({
+              servers: { demo: remote(server.url, { client_id: "client" }) },
+              integration: "real",
+            })
+            yield* place.settled("demo")
+            const list = yield* place.integrations.list()
+            const info = list.find((item) => item.name === "demo")
+            expect(info).toBeDefined()
+            const method = info!.methods.find((item) => item.type === "oauth")
+            expect(method).toBeDefined()
+
+            const stored = yield* w.credentials.create({
+              integrationID: info!.id,
+              value: Credential.OAuth.make({
+                type: "oauth",
+                methodID: method!.id,
+                access: "a1",
+                refresh: "r1",
+                expires: 1,
+                metadata: {
+                  serverUrl: server.url,
+                  tokenType: "Bearer",
+                  discovery: { authorizationServer: server.origin, resource: server.url },
+                },
+              }),
+            })
+            const connection = {
+              type: "credential" as const,
+              id: stored.id,
+              label: stored.label,
+              method: "oauth" as const,
+            }
+
+            const resolved = yield* place.integrations.connection.resolve(connection)
+            expect(resolved).toMatchObject({ type: "oauth", access: "a2", refresh: "r2" })
+            expect((yield* w.credentials.get(stored.id))?.value).toEqual(resolved)
+            expect(server.state.tokens).toHaveLength(1)
+            expect(server.state.tokens[0]?.get("grant_type")).toBe("refresh_token")
+            expect(server.state.tokens[0]?.get("refresh_token")).toBe("r1")
+
+            // A credential without a refresh token fails cleanly without calling the token endpoint.
+            const noRefresh = yield* w.credentials.create({
+              integrationID: info!.id,
+              value: Credential.OAuth.make({
+                type: "oauth",
+                methodID: method!.id,
+                access: "a1",
+                refresh: "",
+                expires: 1,
+                metadata: {
+                  serverUrl: server.url,
+                  tokenType: "Bearer",
+                  discovery: { authorizationServer: server.origin, resource: server.url },
+                },
+              }),
+            })
+            const missingError = yield* place.integrations.connection
+              .resolve({ type: "credential", id: noRefresh.id, label: noRefresh.label, method: "oauth" })
+              .pipe(Effect.flip)
+            expect(missingError).toBeInstanceOf(Integration.AuthorizationError)
+            expect(server.state.tokens).toHaveLength(1)
+          }),
+        ),
+      )
+    } finally {
+      server.server.stop(true)
+    }
+  })
+
+  test("McpOAuth.refresh fails on empty refresh token and surfaces authorization-server rejections", async () => {
+    const server = authServer({ prm: "well-known" })
+    server.state.token = { _tag: "Reject", error: "invalid_grant" }
+    try {
+      const cfg = target(remote(server.url, { client_id: "client" }))
+      const runRefresh = (refresh: string) =>
+        Effect.runPromise(
+          McpOAuth.refresh({
+            server: "demo",
+            target: cfg,
+            credential: Credential.OAuth.make({
+              type: "oauth",
+              methodID,
+              access: "a1",
+              refresh,
+              expires: 1,
+              metadata: {
+                serverUrl: server.url,
+                tokenType: "Bearer",
+                discovery: { authorizationServer: server.origin, resource: server.url },
+              },
+            }),
+          }).pipe(Effect.provide(FetchHttpClient.layer), Effect.flip),
+        )
+
+      const emptyErr = await runRefresh("")
+      expect(emptyErr).toMatchObject({ _tag: "McpOAuth.RefreshRejected", message: "no refresh token" })
+      expect(server.state.tokens).toHaveLength(0)
+
+      const rejectedErr = await runRefresh("r-bad")
+      expect(rejectedErr).toMatchObject({ _tag: "McpOAuth.RefreshRejected" })
+      expect(server.state.tokens).toHaveLength(1)
+    } finally {
+      server.server.stop(true)
+    }
   })
 })
